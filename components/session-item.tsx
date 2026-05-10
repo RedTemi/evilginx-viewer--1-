@@ -35,6 +35,9 @@ interface SessionItemProps {
   copySingleSessionCookiesAsJson: (session: SessionData) => void
   copySingleSessionCookiesAsText: (session: SessionData) => void
   copySingleSessionCookiesAsScript: (session: SessionData) => void
+  downloadSingleSessionCookiesAsJson: (session: SessionData) => void
+  downloadSingleSessionCookiesAsText: (session: SessionData) => void
+  downloadSingleSessionCookiesAsScript: (session: SessionData) => void
 }
 
 export function SessionItem({
@@ -48,6 +51,9 @@ export function SessionItem({
   copySingleSessionCookiesAsJson,
   copySingleSessionCookiesAsText,
   copySingleSessionCookiesAsScript,
+  downloadSingleSessionCookiesAsJson,
+  downloadSingleSessionCookiesAsText,
+  downloadSingleSessionCookiesAsScript,
 }: SessionItemProps) {
   const sessionId = session.id || session.session_id || `session-${index}`
   const hasCredentials = !!(session.username && session.password)
@@ -191,7 +197,7 @@ export function SessionItem({
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-base">Captured Tokens</CardTitle>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         id={`copy-cookies-json-${sessionId}`}
                         size="sm"
@@ -202,6 +208,17 @@ export function SessionItem({
                         }}
                       >
                         Copy as JSON
+                      </Button>
+                      <Button
+                        id={`download-cookies-json-${sessionId}`}
+                        size="sm"
+                        variant="outline"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          downloadSingleSessionCookiesAsJson(session)
+                        }}
+                      >
+                        Download JSON
                       </Button>
                       <Button
                         id={`copy-cookies-text-${sessionId}`}
@@ -215,6 +232,17 @@ export function SessionItem({
                         Copy as Text
                       </Button>
                       <Button
+                        id={`download-cookies-text-${sessionId}`}
+                        size="sm"
+                        variant="outline"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          downloadSingleSessionCookiesAsText(session)
+                        }}
+                      >
+                        Download Text
+                      </Button>
+                      <Button
                         id={`copy-cookies-script-${sessionId}`}
                         size="sm"
                         variant="outline"
@@ -224,6 +252,17 @@ export function SessionItem({
                         }}
                       >
                         Copy as Script
+                      </Button>
+                      <Button
+                        id={`download-cookies-script-${sessionId}`}
+                        size="sm"
+                        variant="outline"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          downloadSingleSessionCookiesAsScript(session)
+                        }}
+                      >
+                        Download Script
                       </Button>
                     </div>
                   </div>

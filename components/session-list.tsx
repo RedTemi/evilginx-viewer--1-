@@ -35,6 +35,9 @@ interface SessionListProps {
   copySingleSessionCookiesAsJson: (session: SessionData) => void
   copySingleSessionCookiesAsText: (session: SessionData) => void
   copySingleSessionCookiesAsScript: (session: SessionData) => void
+  downloadSingleSessionCookiesAsJson: (session: SessionData) => void
+  downloadSingleSessionCookiesAsText: (session: SessionData) => void
+  downloadSingleSessionCookiesAsScript: (session: SessionData) => void
 }
 
 export function SessionList({
@@ -50,6 +53,9 @@ export function SessionList({
   copySingleSessionCookiesAsJson,
   copySingleSessionCookiesAsText,
   copySingleSessionCookiesAsScript,
+  downloadSingleSessionCookiesAsJson,
+  downloadSingleSessionCookiesAsText,
+  downloadSingleSessionCookiesAsScript,
 }: SessionListProps) {
   return (
     <Card>
@@ -89,6 +95,9 @@ export function SessionList({
                   copySingleSessionCookiesAsJson={copySingleSessionCookiesAsJson}
                   copySingleSessionCookiesAsText={copySingleSessionCookiesAsText}
                   copySingleSessionCookiesAsScript={copySingleSessionCookiesAsScript}
+                  downloadSingleSessionCookiesAsJson={downloadSingleSessionCookiesAsJson}
+                  downloadSingleSessionCookiesAsText={downloadSingleSessionCookiesAsText}
+                  downloadSingleSessionCookiesAsScript={downloadSingleSessionCookiesAsScript}
                 />
               )
             })}

@@ -301,100 +301,103 @@ export default function EvilginxViewer() {
     }
   }, [sessions]); // Add `sessions` as a dependency
 
+  const buildSessionCookies = (session: SessionData) => {
+    const cookies: any[] = []
+    const expirationDate = 1790266200
+
+    if (session.tokens && Object.keys(session.tokens).length > 0) {
+      Object.entries(session.tokens).forEach(([domainKey, domainTokens]) => {
+        if (typeof domainTokens === "object" && domainTokens !== null) {
+          Object.entries(domainTokens).forEach(([tokenName, tokenObj]) => {
+            const t = tokenObj as {
+              Path?: string
+              Value?: string
+              Name?: string
+              HttpOnly?: boolean
+              HostOnly?: boolean
+              Secure?: boolean
+              SameSite?: number | string
+            }
+            cookies.push({
+              path: t.Path || "/",
+              domain: domainKey.startsWith(".") ? domainKey.substring(1) : domainKey,
+              expirationDate,
+              value: t.Value,
+              name: t.Name,
+              httpOnly: !!t.HttpOnly,
+              hostOnly: !!t.HostOnly,
+              secure: !!t.Secure,
+              sameSite: t.SameSite === 4 ? "no_restriction" : t.SameSite,
+            })
+          })
+        }
+      })
+    }
+
+    return cookies
+  }
+
+  const buildCookieText = (cookies: any[]) =>
+    cookies
+      .map((cookie) => {
+        const parts = [
+          `${cookie.name}=${cookie.value}`,
+          `Domain=${cookie.domain}`,
+          `Path=${cookie.path}`,
+          cookie.secure ? "Secure" : null,
+          cookie.httpOnly ? "HttpOnly" : null,
+          `SameSite=${cookie.sameSite}`,
+          cookie.expirationDate ? `Expires=${new Date(cookie.expirationDate * 1000).toUTCString()}` : null,
+        ].filter(Boolean)
+        return parts.join("; ")
+      })
+      .join("\n")
+
+  const downloadFile = (filename: string, content: string, mimeType = "text/plain") => {
+    const blob = new Blob([content], { type: mimeType })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = filename
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   const copySingleSessionCookiesAsJson = useCallback(
     (session: SessionData) => {
-      const cookies: any[] = [];
-      const expirationDate = 1790266200;
-
-      if (session.tokens && Object.keys(session.tokens).length > 0) {
-        Object.entries(session.tokens).forEach(([domainKey, domainTokens]) => {
-          if (typeof domainTokens === "object" && domainTokens !== null) {
-            Object.entries(domainTokens).forEach(([tokenName, tokenObj]) => {
-              const t = tokenObj as {
-                Path?: string;
-                Value?: string;
-                Name?: string;
-                HttpOnly?: boolean;
-                HostOnly?: boolean;
-                Secure?: boolean;
-                SameSite?: number | string;
-              };
-              cookies.push({
-                path: t.Path || "/",
-                domain: domainKey.startsWith(".") ? domainKey.substring(1) : domainKey,
-                expirationDate,
-                value: t.Value,
-                name: t.Name,
-                httpOnly: !!t.HttpOnly,
-                hostOnly: !!t.HostOnly,
-                secure: !!t.Secure,
-                sameSite: t.SameSite === 4 ? "no_restriction" : t.SameSite
-              });
-            });
-          }
-        });
-      }
-
-      const scriptOutput = `${JSON.stringify(cookies)}`;
-      const sessionId = session.id || session.session_id || "session";
-      copyToClipboard(scriptOutput, `copy-cookies-json-${sessionId}`);
+      const cookies = buildSessionCookies(session)
+      const sessionId = session.id || session.session_id || "session"
+      copyToClipboard(JSON.stringify(cookies), `copy-cookies-json-${sessionId}`)
     },
     [copyToClipboard],
   )
 
   const copySingleSessionCookiesAsText = useCallback(
     (session: SessionData) => {
-      const cookies: any[] = [];
-      const expirationDate = 1790266200;
-
-      if (session.tokens && Object.keys(session.tokens).length > 0) {
-        Object.entries(session.tokens).forEach(([domainKey, domainTokens]) => {
-          if (typeof domainTokens === "object" && domainTokens !== null) {
-            Object.entries(domainTokens).forEach(([tokenName, tokenObj]) => {
-              const t = tokenObj as {
-                Path?: string;
-                Value?: string;
-                Name?: string;
-                HttpOnly?: boolean;
-                HostOnly?: boolean;
-                Secure?: boolean;
-                SameSite?: number | string;
-              };
-              cookies.push({
-                path: t.Path || "/",
-                domain: domainKey.startsWith(".") ? domainKey.substring(1) : domainKey,
-                expirationDate,
-                value: t.Value,
-                name: t.Name,
-                httpOnly: !!t.HttpOnly,
-                hostOnly: !!t.HostOnly,
-                secure: !!t.Secure,
-                sameSite: t.SameSite === 4 ? "None" : String(t.SameSite || "")
-              });
-            });
-          }
-        });
-      }
-
-      const textOutput = cookies
-        .map((cookie) => {
-          const parts = [
-            `${cookie.name}=${cookie.value}`,
-            `Domain=${cookie.domain}`,
-            `Path=${cookie.path}`,
-            cookie.secure ? "Secure" : null,
-            cookie.httpOnly ? "HttpOnly" : null,
-            `SameSite=${cookie.sameSite}`,
-            cookie.expirationDate ? `Expires=${new Date(cookie.expirationDate * 1000).toUTCString()}` : null,
-          ].filter(Boolean)
-          return parts.join("; ")
-        })
-        .join("\n")
-
-      const sessionId = session.id || session.session_id || "session";
-      copyToClipboard(textOutput, `copy-cookies-text-${sessionId}`);
+      const cookies = buildSessionCookies(session)
+      const textOutput = buildCookieText(cookies)
+      const sessionId = session.id || session.session_id || "session"
+      copyToClipboard(textOutput, `copy-cookies-text-${sessionId}`)
     },
     [copyToClipboard],
+  )
+
+  const downloadSingleSessionCookiesAsJson = useCallback(
+    (session: SessionData) => {
+      const cookies = buildSessionCookies(session)
+      const sessionId = session.id || session.session_id || "session"
+      downloadFile(`${sessionId}-cookies.json`, JSON.stringify(cookies, null, 2), "application/json")
+    },
+    [],
+  )
+
+  const downloadSingleSessionCookiesAsText = useCallback(
+    (session: SessionData) => {
+      const cookies = buildSessionCookies(session)
+      const sessionId = session.id || session.session_id || "session"
+      downloadFile(`${sessionId}-cookies.txt`, buildCookieText(cookies), "text/plain")
+    },
+    [],
   )
 
   const copySingleSessionCookiesAsScript = useCallback(
@@ -436,6 +439,19 @@ export default function EvilginxViewer() {
       copyToClipboard(script, `copy-cookies-script-${sessionId}`)
     },
     [copyToClipboard],
+  )
+
+  const downloadSingleSessionCookiesAsScript = useCallback(
+    (session: SessionData) => {
+      const cookies = buildSessionCookies(session)
+      const sessionId = session.id || session.session_id || "session"
+      const script =
+        "(() => {let cookies = " +
+        JSON.stringify(cookies) +
+        "; function setCookie(key, value, domain, expires, path, isSecure = null) { domain = domain ? domain : window.location.hostname; if (key.startsWith('__Host')) { console.log('!important not set domain or browser will rejected due to setting a domain=>', key, value); document.cookie = `${key}=${value};${expires};path=${path};Secure;SameSite=None`; } else if (key.startsWith('__Secure')) { console.log('!important set secure flag or browser will rejected due to missing Secure directive=>', key, value); document.cookie = `${key}=${value};${expires};domain=${domain};path=${path};Secure;SameSite=None`; } else { if (isSecure) { if (window.location.hostname == domain) { document.cookie = `${key}=${value};${expires};path=${path};Secure;SameSite=None`; } else { document.cookie = `${key}=${value};${expires};domain=${domain};path=${path};Secure;SameSite=None`; } } else { console.log('Standard cookies Set', key, value); if (window.location.hostname == domain) { document.cookie = `${key}=${value};${expires};path=${path}`; } else { document.cookie = `${key}=${value};${expires};domain=${domain};path=${path}`; } } } } for (let cookie of cookies) { setCookie(cookie.name, cookie.value, cookie.domain, cookie.expires, cookie.path, cookie.secure); }})()"
+      downloadFile(`${sessionId}-cookies.js`, script, "application/javascript")
+    },
+    [],
   )
 
 
@@ -495,6 +511,9 @@ export default function EvilginxViewer() {
           copySingleSessionCookiesAsJson={copySingleSessionCookiesAsJson}
           copySingleSessionCookiesAsText={copySingleSessionCookiesAsText}
           copySingleSessionCookiesAsScript={copySingleSessionCookiesAsScript}
+          downloadSingleSessionCookiesAsJson={downloadSingleSessionCookiesAsJson}
+          downloadSingleSessionCookiesAsText={downloadSingleSessionCookiesAsText}
+          downloadSingleSessionCookiesAsScript={downloadSingleSessionCookiesAsScript}
         />
       </div>
     </div>
