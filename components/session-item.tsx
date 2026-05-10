@@ -33,6 +33,7 @@ interface SessionItemProps {
   copyToClipboard: (text: string, buttonId: string) => void
   launchBrowser: (sessionId: string) => void
   copySingleSessionCookiesAsJson: (session: SessionData) => void
+  copySingleSessionCookiesAsText: (session: SessionData) => void
   copySingleSessionCookiesAsScript: (session: SessionData) => void
 }
 
@@ -45,6 +46,7 @@ export function SessionItem({
   copyToClipboard,
   launchBrowser,
   copySingleSessionCookiesAsJson,
+  copySingleSessionCookiesAsText,
   copySingleSessionCookiesAsScript,
 }: SessionItemProps) {
   const sessionId = session.id || session.session_id || `session-${index}`
@@ -200,6 +202,17 @@ export function SessionItem({
                         }}
                       >
                         Copy as JSON
+                      </Button>
+                      <Button
+                        id={`copy-cookies-text-${sessionId}`}
+                        size="sm"
+                        variant="outline"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          copySingleSessionCookiesAsText(session)
+                        }}
+                      >
+                        Copy as Text
                       </Button>
                       <Button
                         id={`copy-cookies-script-${sessionId}`}

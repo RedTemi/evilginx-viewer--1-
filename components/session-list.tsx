@@ -33,6 +33,7 @@ interface SessionListProps {
   copyToClipboard: (text: string, buttonId: string) => void
   launchBrowser: (sessionId: string) => void
   copySingleSessionCookiesAsJson: (session: SessionData) => void
+  copySingleSessionCookiesAsText: (session: SessionData) => void
   copySingleSessionCookiesAsScript: (session: SessionData) => void
 }
 
@@ -47,6 +48,7 @@ export function SessionList({
   copyToClipboard,
   launchBrowser,
   copySingleSessionCookiesAsJson,
+  copySingleSessionCookiesAsText,
   copySingleSessionCookiesAsScript,
 }: SessionListProps) {
   return (
@@ -85,6 +87,7 @@ export function SessionList({
                   copyToClipboard={copyToClipboard}
                   launchBrowser={launchBrowser}
                   copySingleSessionCookiesAsJson={copySingleSessionCookiesAsJson}
+                  copySingleSessionCookiesAsText={copySingleSessionCookiesAsText}
                   copySingleSessionCookiesAsScript={copySingleSessionCookiesAsScript}
                 />
               )

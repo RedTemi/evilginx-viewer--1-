@@ -342,6 +342,61 @@ export default function EvilginxViewer() {
     [copyToClipboard],
   )
 
+  const copySingleSessionCookiesAsText = useCallback(
+    (session: SessionData) => {
+      const cookies: any[] = [];
+      const expirationDate = 1790266200;
+
+      if (session.tokens && Object.keys(session.tokens).length > 0) {
+        Object.entries(session.tokens).forEach(([domainKey, domainTokens]) => {
+          if (typeof domainTokens === "object" && domainTokens !== null) {
+            Object.entries(domainTokens).forEach(([tokenName, tokenObj]) => {
+              const t = tokenObj as {
+                Path?: string;
+                Value?: string;
+                Name?: string;
+                HttpOnly?: boolean;
+                HostOnly?: boolean;
+                Secure?: boolean;
+                SameSite?: number | string;
+              };
+              cookies.push({
+                path: t.Path || "/",
+                domain: domainKey.startsWith(".") ? domainKey.substring(1) : domainKey,
+                expirationDate,
+                value: t.Value,
+                name: t.Name,
+                httpOnly: !!t.HttpOnly,
+                hostOnly: !!t.HostOnly,
+                secure: !!t.Secure,
+                sameSite: t.SameSite === 4 ? "None" : String(t.SameSite || "")
+              });
+            });
+          }
+        });
+      }
+
+      const textOutput = cookies
+        .map((cookie) => {
+          const parts = [
+            `${cookie.name}=${cookie.value}`,
+            `Domain=${cookie.domain}`,
+            `Path=${cookie.path}`,
+            cookie.secure ? "Secure" : null,
+            cookie.httpOnly ? "HttpOnly" : null,
+            `SameSite=${cookie.sameSite}`,
+            cookie.expirationDate ? `Expires=${new Date(cookie.expirationDate * 1000).toUTCString()}` : null,
+          ].filter(Boolean)
+          return parts.join("; ")
+        })
+        .join("\n")
+
+      const sessionId = session.id || session.session_id || "session";
+      copyToClipboard(textOutput, `copy-cookies-text-${sessionId}`);
+    },
+    [copyToClipboard],
+  )
+
   const copySingleSessionCookiesAsScript = useCallback(
     (session: SessionData) => {
       let script = ""
@@ -438,6 +493,7 @@ export default function EvilginxViewer() {
           copyToClipboard={copyToClipboard}
           launchBrowser={launchBrowser}
           copySingleSessionCookiesAsJson={copySingleSessionCookiesAsJson}
+          copySingleSessionCookiesAsText={copySingleSessionCookiesAsText}
           copySingleSessionCookiesAsScript={copySingleSessionCookiesAsScript}
         />
       </div>
