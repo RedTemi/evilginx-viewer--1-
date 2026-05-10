@@ -2,13 +2,12 @@
 
 import type React from "react"
 import { useState, useCallback, useEffect } from "react"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { ChevronRight, Upload, Download, Trash2, Rocket } from "lucide-react"
+import { SessionControls } from "@/components/session-controls"
+import { SessionStats } from "@/components/session-stats"
+import { SessionList } from "@/components/session-list"
 
-// Interfaces remain the same
+// ... (interfaces remain the same)
 interface SessionData {
   id?: string
   session_id?: string
@@ -30,6 +29,20 @@ interface GeoInfo {
   flag: string
 }
 
+const deduplicateSessions = (sessions: SessionData[]): SessionData[] => {
+  const map = new Map<string, SessionData>()
+  sessions.forEach((s) => {
+    const key = s.session_id || s.id || ""
+    if (!key) return
+    const existing = map.get(key)
+    if (!existing || (s.update_time || 0) > (existing.update_time || 0)) {
+      map.set(key, s)
+    }
+  })
+  return Array.from(map.values())
+}
+
+
 export default function EvilginxViewer() {
   const [sessions, setSessions] = useState<SessionData[]>([])
   const [filteredSessions, setFilteredSessions] = useState<SessionData[]>([])
@@ -41,12 +54,15 @@ export default function EvilginxViewer() {
   const [isLoading, setIsLoading] = useState(false)
   const [isBackendLoading, setIsBackendLoading] = useState(true);
 
+  // ... (parseRedisData and getCountryFlag functions remain the same)
   const parseRedisData = useCallback((content: string): SessionData[] => {
     try {
       const sessions: SessionData[] = []
       const lines = content.split("\n")
+
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i].trim()
+
         if (line.includes("sessions:") && i + 1 < lines.length) {
           try {
             let jsonLine = ""
@@ -57,6 +73,7 @@ export default function EvilginxViewer() {
                 break
               }
             }
+
             if (jsonLine) {
               const sessionData = JSON.parse(jsonLine)
               sessions.push(sessionData)
@@ -66,6 +83,7 @@ export default function EvilginxViewer() {
           }
         }
       }
+
       return sessions
     } catch (error) {
       console.error("Error parsing data:", error)
@@ -77,6 +95,7 @@ export default function EvilginxViewer() {
     if (!countryCode) return "🌍"
     return countryCode.toUpperCase().replace(/./g, (char) => String.fromCodePoint(127397 + char.charCodeAt(0)))
   }, [])
+
 
   const lookupGeolocations = useCallback(
     async (sessionData: SessionData[]) => {
@@ -101,7 +120,8 @@ export default function EvilginxViewer() {
     },
     [geoCache, getCountryFlag],
   )
-
+    
+  // ==> FIX: Removed lookupGeolocations from dependency array to prevent extra calls
   useEffect(() => {
     const fetchSessions = async () => {
       setIsBackendLoading(true);
@@ -110,8 +130,10 @@ export default function EvilginxViewer() {
         if (!response.ok) throw new Error("Failed to fetch");
         const data = await response.json();
         if (data && data.length > 0) {
-          setSessions(data);
-          lookupGeolocations(data);
+          const deduplicated = deduplicateSessions(data);
+          setSessions(deduplicated);
+          // setFilteredSessions will be updated by applyFilters
+          lookupGeolocations(deduplicated);
         }
       } catch (error) {
         console.error('Failed to fetch sessions from backend:', error);
@@ -120,34 +142,42 @@ export default function EvilginxViewer() {
       }
     };
     fetchSessions();
-  }, [lookupGeolocations]);
+  }, []); // Empty dependency array ensures this runs only once on mount
 
+
+  // ... (handleFileLoad and other functions remain the same)
   const handleFileLoad = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
       const files = Array.from(event.target.files || [])
       if (files.length === 0) return
+
       setIsLoading(true)
       let allSessions: SessionData[] = []
+
       for (const file of files) {
         const content = await file.text()
         const sessionData = parseRedisData(content)
         allSessions = allSessions.concat(sessionData)
       }
 
+      const deduplicated = deduplicateSessions(allSessions)
+      setSessions(deduplicated)
+      // setFilteredSessions will be updated by applyFilters
+      setIsLoading(false)
+      
+      // ==> NEW: Save the loaded sessions to the backend
       try {
         await fetch('/api/sessions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(allSessions),
+          body: JSON.stringify(deduplicated),
         });
-        setSessions(allSessions);
-        lookupGeolocations(allSessions);
       } catch (error) {
         console.error('Failed to save sessions to backend:', error);
-      } finally {
-        setIsLoading(false);
-        event.target.value = "";
       }
+
+      event.target.value = ""
+      lookupGeolocations(deduplicated)
     },
     [parseRedisData, lookupGeolocations],
   )
@@ -157,6 +187,7 @@ export default function EvilginxViewer() {
         try {
             await fetch('/api/sessions', { method: 'DELETE' });
             setSessions([]);
+            setFilteredSessions([]);
             setGeoCache(new Map());
         } catch (error) {
             console.error('Failed to clear sessions:', error);
@@ -166,18 +197,39 @@ export default function EvilginxViewer() {
 
   const applyFilters = useCallback(() => {
     const filtered = sessions.filter((session) => {
-      if (filterCredentials && !(session.username && session.password)) return false
-      if (filterCookies && !(session.tokens && Object.keys(session.tokens).length > 0)) return false
+      // Filter by credentials
+      if (filterCredentials && !(session.username && session.password)) {
+        return false
+      }
+
+      // Filter by cookies/tokens
+      if (filterCookies && !(session.tokens && Object.keys(session.tokens).length > 0)) {
+        return false
+      }
+
+      // Filter by search query
       if (searchQuery) {
         const searchableText = [
-          session.username, session.password, session.remote_addr,
-          session.phishlet, session.landing_url, session.useragent,
-          session.session_id, session.id,
-        ].join(" ").toLowerCase()
-        if (!searchableText.includes(searchQuery.toLowerCase())) return false
+          session.username,
+          session.password,
+          session.remote_addr,
+          session.phishlet,
+          session.landing_url,
+          session.useragent,
+          session.session_id,
+          session.id,
+        ]
+          .join(" ")
+          .toLowerCase()
+
+        if (!searchableText.includes(searchQuery.toLowerCase())) {
+          return false
+        }
       }
+
       return true
     })
+
     setFilteredSessions(filtered)
   }, [sessions, filterCredentials, filterCookies, searchQuery])
 
@@ -188,20 +240,24 @@ export default function EvilginxViewer() {
   const copyToClipboard = useCallback(async (text: string, buttonId: string) => {
     try {
       await navigator.clipboard.writeText(text)
+
+      // Update button state
       const button = document.getElementById(buttonId)
       if (button) {
         const originalText = button.textContent
         button.textContent = "Copied!"
-        button.classList.add("bg-green-500")
+        button.className = button.className + " bg-green-500"
+
         setTimeout(() => {
           button.textContent = originalText
-          button.classList.remove("bg-green-500")
+          button.className = button.className.replace(" bg-green-500", "")
         }, 2000)
       }
     } catch (err) {
       console.error("Failed to copy text: ", err)
     }
   }, [])
+
 
   const exportData = useCallback(() => {
     const dataStr = JSON.stringify(filteredSessions, null, 2)
@@ -217,12 +273,14 @@ export default function EvilginxViewer() {
   const toggleSession = useCallback((sessionId: string) => {
     setExpandedSessions((prev) => {
       const newSet = new Set(prev)
-      if (newSet.has(sessionId)) newSet.delete(sessionId)
-      else newSet.add(sessionId)
+      if (newSet.has(sessionId)) {
+        newSet.delete(sessionId)
+      } else {
+        newSet.add(sessionId)
+      }
       return newSet
     })
   }, [])
-
   const launchBrowser = useCallback(async (sessionId: string) => {
     const sessionToLaunch = sessions.find(s => (s.id || s.session_id) === sessionId);
 
@@ -325,6 +383,7 @@ export default function EvilginxViewer() {
     [copyToClipboard],
   )
 
+
   const stats = {
     total: sessions.length,
     withCredentials: sessions.filter((s) => s.username && s.password).length,
@@ -335,6 +394,8 @@ export default function EvilginxViewer() {
   return (
     <div className="min-h-screen bg-gray-50 p-4">
       <div className="max-w-7xl mx-auto space-y-6">
+        {/* ... (Header and Controls sections are the same, but with Checkbox fix) */}
+        
         <Card>
           <CardHeader>
             <CardTitle className="text-2xl font-bold text-gray-900">Evilginx Session Viewer</CardTitle>
@@ -344,119 +405,41 @@ export default function EvilginxViewer() {
           </CardHeader>
         </Card>
 
-        <Card>
-          <CardContent className="p-6">
-            <div className="flex flex-wrap gap-4 items-center">
-              <div className="relative">
-                <input
-                  type="file"
-                  id="fileInput"
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                  accept=".txt,.redis,.dump"
-                  multiple
-                  onChange={handleFileLoad}
-                />
-                <Button className="flex items-center gap-2">
-                  <Upload className="w-4 h-4" />
-                  Load & Replace Data
-                </Button>
-              </div>
+        <SessionControls
+          onFileLoad={handleFileLoad}
+          filterCredentials={filterCredentials}
+          setFilterCredentials={setFilterCredentials}
+          filterCookies={filterCookies}
+          setFilterCookies={setFilterCookies}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          onExport={exportData}
+          onClear={clearAllSessions}
+          sessionsLength={sessions.length}
+          filteredLength={filteredSessions.length}
+        />
 
-              <div className="flex items-center gap-4">
-                <Checkbox id="credentials" checked={filterCredentials} onCheckedChange={(c) => setFilterCredentials(!!c)} />
-                <label htmlFor="credentials" className="text-sm font-medium">Only with Credentials</label>
-                <Checkbox id="cookies" checked={filterCookies} onCheckedChange={(c) => setFilterCookies(!!c)} />
-                <label htmlFor="cookies" className="text-sm font-medium">Only with Cookies/Tokens</label>
-              </div>
+        {/* ... (Rest of the component remains the same) */}
 
-              <Input
-                placeholder="Search sessions..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="flex-1 min-w-[300px]"
-              />
+        <SessionStats
+          stats={stats}
+          filterCredentials={filterCredentials}
+          setFilterCredentials={setFilterCredentials}
+        />
 
-              <Button onClick={exportData} disabled={filteredSessions.length === 0} variant="outline">
-                <Download className="w-4 h-4 mr-2" /> Export Filtered
-              </Button>
-              
-              <Button onClick={clearAllSessions} disabled={sessions.length === 0} variant="destructive">
-                <Trash2 className="w-4 h-4 mr-2" /> Clear Server Data
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Card><CardContent className="p-6"><div className="text-3xl font-bold">{stats.total}</div><div className="text-sm text-gray-600">Total Sessions</div></CardContent></Card>
-          <Card className={`cursor-pointer transition-colors ${filterCredentials ? "bg-red-50 border-red-200" : "hover:bg-gray-50"}`} onClick={() => setFilterCredentials(!filterCredentials)}><CardContent className="p-6"><div className={`text-3xl font-bold ${filterCredentials ? "text-red-700" : "text-red-600"}`}>{stats.withCredentials}</div><div className={`text-sm ${filterCredentials ? "text-red-700" : "text-gray-600"}`}>With Credentials {filterCredentials && "(Active Filter)"}</div></CardContent></Card>
-          <Card><CardContent className="p-6"><div className="text-3xl font-bold">{stats.uniqueIPs}</div><div className="text-sm text-gray-600">Unique IPs</div></CardContent></Card>
-          <Card><CardContent className="p-6"><div className="text-3xl font-bold">{stats.uniquePhishlets}</div><div className="text-sm text-gray-600">Phishlets Used</div></CardContent></Card>
-        </div>
-
-        <Card>
-          <CardContent className="p-0">
-            {isBackendLoading ? (
-              <div className="p-12 text-center text-gray-600">Loading stored sessions from server...</div>
-            ) : isLoading ? (
-              <div className="p-12 text-center text-gray-600">Loading and parsing files...</div>
-            ) : filteredSessions.length === 0 ? (
-              <div className="p-12 text-center text-gray-600">
-                <h3 className="text-lg font-semibold mb-2">{sessions.length === 0 ? "No Data on Server" : "No Sessions Found"}</h3>
-                <p>{sessions.length === 0 ? "Please load a session data file to begin analysis" : "Try adjusting your search criteria or filters"}</p>
-              </div>
-            ) : (
-              <div className="divide-y divide-gray-200">
-                {filteredSessions.map((session, index) => {
-                  const sessionId = session.id || session.session_id || `session-${index}`
-                  const isExpanded = expandedSessions.has(sessionId)
-                  const hasCredentials = !!(session.username && session.password)
-                  const geoInfo = geoCache.get(session.remote_addr || "")
-
-                  return (
-                    <div key={sessionId} className="hover:bg-gray-50">
-                      <div className="p-6 cursor-pointer flex items-center gap-4" onClick={() => toggleSession(sessionId)}>
-                        <div className={`w-3 h-3 rounded-full ${hasCredentials ? "bg-red-500" : "bg-gray-400"}`} />
-                        <div className="flex-1 grid grid-cols-1 md:grid-cols-5 gap-4">
-                           <div><div className="text-xs text-gray-500 uppercase tracking-wide">Session ID</div><div className="font-medium text-sm">{sessionId}</div></div>
-                           <div><div className="text-xs text-gray-500 uppercase tracking-wide">Phishlet</div><div className="font-medium text-sm">{session.phishlet || "N/A"}</div></div>
-                           <div><div className="text-xs text-gray-500 uppercase tracking-wide">Credentials</div><div className={`font-medium text-sm ${hasCredentials ? "text-red-600" : ""}`}>{hasCredentials ? `${session.username}:${session.password}` : "None captured"}</div></div>
-                           <div><div className="text-xs text-gray-500 uppercase tracking-wide">IP Address</div><div className="font-medium text-sm">{geoInfo && <span className="mr-2">{geoInfo.flag}</span>}{session.remote_addr || "N/A"}{geoInfo && geoInfo.country !== "Unknown" && <span className="text-gray-500"> ({geoInfo.country})</span>}</div></div>
-                           <div><div className="text-xs text-gray-500 uppercase tracking-wide">Created</div><div className="font-medium text-sm">{session.create_time ? new Date(session.create_time * 1000).toLocaleString() : "N/A"}</div></div>
-                        </div>
-                        <ChevronRight className={`w-5 h-5 text-gray-400 transition-transform ${isExpanded ? "rotate-90" : ""}`} />
-                      </div>
-
-                      {isExpanded && (
-                        <div className="px-6 pb-6 bg-gray-50 border-t border-gray-200">
-                           <div className="flex justify-end pt-4">
-                              <Button
-                                size="sm"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  launchBrowser(sessionId);
-                                }}
-                              >
-                                <Rocket className="w-4 h-4 mr-2" />
-                                Launch Browser
-                              </Button>
-                            </div>
-                          <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6 mt-6">
-                            <Card><CardHeader><CardTitle className="text-base">Session Information</CardTitle></CardHeader><CardContent className="space-y-2"><div className="text-sm"><strong>Session ID:</strong> {session.session_id || "N/A"}</div><div className="text-sm"><strong>Landing URL:</strong> {session.landing_url || "N/A"}</div><div className="text-sm"><strong>Created:</strong> {session.create_time ? new Date(session.create_time * 1000).toLocaleString() : "N/A"}</div><div className="text-sm"><strong>Updated:</strong> {session.update_time ? new Date(session.update_time * 1000).toLocaleString() : "N/A"}</div></CardContent></Card>
-                            <Card><CardHeader><CardTitle className="text-base">Client Information</CardTitle></CardHeader><CardContent className="space-y-2"><div className="text-sm"><strong>IP Address:</strong> {session.remote_addr || "N/A"}{geoInfo && geoInfo.country !== "Unknown" && <span className="text-gray-500"> ({geoInfo.country})</span>}</div><div className="text-sm"><strong>User Agent:</strong> {session.useragent || "N/A"}</div></CardContent></Card>
-                            {hasCredentials && <Card><CardHeader><CardTitle className="text-base">Captured Credentials</CardTitle></CardHeader><CardContent className="space-y-2"><div className="flex items-center justify-between"><div className="text-sm"><strong>Username:</strong><span className="text-red-600 ml-2">{session.username}</span></div><Button id={`copy-username-${sessionId}`} size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); copyToClipboard(session.username || "", `copy-username-${sessionId}`); }}>Copy</Button></div><div className="flex items-center justify-between"><div className="text-sm"><strong>Password:</strong><span className="text-red-600 ml-2">{session.password}</span></div><Button id={`copy-password-${sessionId}`} size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); copyToClipboard(session.password || "", `copy-password-${sessionId}`); }}>Copy</Button></div></CardContent></Card>}
-                            {session.tokens && Object.keys(session.tokens).length > 0 && <Card className="lg:col-span-2 xl:col-span-3"><CardHeader><div className="flex items-center justify-between"><CardTitle className="text-base">Captured Tokens</CardTitle><div className="flex gap-2"><Button id={`copy-cookies-json-${sessionId}`} size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); copySingleSessionCookiesAsJson(session); }}>Copy as JSON</Button><Button id={`copy-cookies-script-${sessionId}`} size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); copySingleSessionCookiesAsScript(session); }}>Copy as Script</Button></div></div></CardHeader><CardContent className="space-y-3">{Object.entries(session.tokens).map(([key, value]) => { const tokenValue = typeof value === "object" ? JSON.stringify(value, null, 2) : String(value); const tokenId = `token-${sessionId}-${key}`; return (<div key={key} className="bg-yellow-50 border border-yellow-200 rounded p-3"><div className="flex items-center justify-between mb-2"><strong className="text-sm">{key}:</strong><Button id={`copy-${tokenId}`} size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); copyToClipboard(tokenValue, `copy-${tokenId}`); }}>Copy</Button></div><pre className="text-xs font-mono bg-white p-2 rounded border overflow-x-auto">{tokenValue}</pre></div>); })}</CardContent></Card>}
-                            {session.custom && Object.keys(session.custom).length > 0 && <Card className="lg:col-span-2 xl:col-span-3"><CardHeader><CardTitle className="text-base">Custom Data</CardTitle></CardHeader><CardContent><pre className="text-xs font-mono bg-gray-100 p-3 rounded overflow-x-auto">{JSON.stringify(session.custom, null, 2)}</pre></CardContent></Card>}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <SessionList
+          isBackendLoading={isBackendLoading}
+          isLoading={isLoading}
+          sessions={sessions}
+          filteredSessions={filteredSessions}
+          expandedSessions={expandedSessions}
+          toggleSession={toggleSession}
+          geoCache={geoCache}
+          copyToClipboard={copyToClipboard}
+          launchBrowser={launchBrowser}
+          copySingleSessionCookiesAsJson={copySingleSessionCookiesAsJson}
+          copySingleSessionCookiesAsScript={copySingleSessionCookiesAsScript}
+        />
       </div>
     </div>
   )
